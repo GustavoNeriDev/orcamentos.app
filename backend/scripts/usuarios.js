@@ -1,31 +1,30 @@
 // node scripts/usuarios.js listar
 // node scripts/usuarios.js remover email@exemplo.com
-const db = require("../src/db");
+const { iniciar, todos, um, lote } = require('../src/db');
 
 const [comando, email] = process.argv.slice(2);
 
-if (comando === "listar") {
-  const lista = db
-    .prepare("SELECT email, ultimo_acesso FROM usuarios ORDER BY email")
-    .all();
-  if (!lista.length) console.log("Nenhum usuário cadastrado.");
-  for (const u of lista) {
-    const acesso = u.ultimo_acesso
-      ? new Date(u.ultimo_acesso).toLocaleString("pt-BR")
-      : "nunca entrou";
-    console.log(`${u.email}  (último acesso: ${acesso})`);
+(async () => {
+  await iniciar();
+  if (comando === 'listar') {
+    const lista = await todos('SELECT email, ultimo_acesso FROM usuarios ORDER BY email');
+    if (!lista.length) console.log('Nenhum usuário cadastrado.');
+    for (const u of lista) {
+      const acesso = u.ultimo_acesso ? new Date(u.ultimo_acesso).toLocaleString('pt-BR') : 'nunca entrou';
+      console.log(`${u.email}  (último acesso: ${acesso})`);
+    }
+  } else if (comando === 'remover' && email) {
+    const u = await um('SELECT id FROM usuarios WHERE email = ?', [email.trim().toLowerCase()]);
+    if (!u) return console.log('Usuário não encontrado.');
+    await lote([
+      { sql: 'DELETE FROM sessoes WHERE usuario_id = ?', args: [u.id] },
+      { sql: 'DELETE FROM usuarios WHERE id = ?', args: [u.id] },
+    ]);
+    console.log('Usuário removido. O acesso dele foi encerrado.');
+  } else {
+    console.log('Uso:\n  node scripts/usuarios.js listar\n  node scripts/usuarios.js remover email@exemplo.com');
   }
-} else if (comando === "remover" && email) {
-  const r = db
-    .prepare("DELETE FROM usuarios WHERE email = ?")
-    .run(email.trim().toLowerCase());
-  console.log(
-    r.changes
-      ? "Usuário removido. O acesso dele foi encerrado."
-      : "Usuário não encontrado.",
-  );
-} else {
-  console.log(
-    "Uso:\n  node scripts/usuarios.js listar\n  node scripts/usuarios.js remover email@exemplo.com",
-  );
-}
+})().catch((e) => {
+  console.error('Erro:', e.message);
+  process.exit(1);
+});

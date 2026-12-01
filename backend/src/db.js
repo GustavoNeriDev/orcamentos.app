@@ -1,17 +1,19 @@
-const Database = require("better-sqlite3");
-const fs = require("fs");
-const path = require("path");
+require('dotenv').config();
+const { createClient } = require('@libsql/client');
+const fs = require('fs');
+const path = require('path');
 
-const pasta = path.join(__dirname, "..", "data");
-fs.mkdirSync(pasta, { recursive: true });
+// Produção: banco na nuvem (Turso), que não é apagado quando o servidor reinicia.
+// Sem TURSO_DATABASE_URL (desenvolvimento no seu computador): arquivo local em backend/data.
+let url = process.env.TURSO_DATABASE_URL;
+if (!url) {
+  const pasta = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+  fs.mkdirSync(pasta, { recursive: true });
+  url = 'file:' + path.join(pasta, 'orcamentos.db');
+}
+const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
 
-const caminhoBanco = process.env.DB_PATH || path.join(pasta, "orcamentos.db");
-
-const db = new Database(caminhoBanco);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
-
-db.exec(`
+const ESQUEMA = `
 CREATE TABLE IF NOT EXISTS usuarios (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT UNIQUE NOT NULL,
@@ -23,7 +25,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
 
 CREATE TABLE IF NOT EXISTS sessoes (
   id TEXT PRIMARY KEY,
-  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  usuario_id INTEGER NOT NULL,
   criada_em TEXT NOT NULL,
   expira_em TEXT NOT NULL,
   revogada INTEGER NOT NULL DEFAULT 0
@@ -55,23 +57,29 @@ CREATE TABLE IF NOT EXISTS orcamentos (
 
 CREATE TABLE IF NOT EXISTS pagamentos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  orcamento_id INTEGER NOT NULL REFERENCES orcamentos(id) ON DELETE CASCADE,
+  orcamento_id INTEGER NOT NULL,
   valor REAL NOT NULL,
   forma TEXT NOT NULL DEFAULT '',
   data TEXT NOT NULL
 );
-`);
+`;
 
-// Bancos criados na versão anterior ganham as colunas novas sem perder dados
-function garantirColuna(tabela, coluna, definicao) {
-  const existe = db
-    .prepare(`PRAGMA table_info(${tabela})`)
-    .all()
-    .some((c) => c.name === coluna);
-  if (!existe)
-    db.exec(`ALTER TABLE ${tabela} ADD COLUMN ${coluna} ${definicao}`);
+// Cria as tabelas se ainda não existirem (chamado uma vez quando o servidor liga)
+const iniciar = () => client.executeMultiple(ESQUEMA);
+
+// Ajudantes: todos(...) devolve várias linhas, um(...) devolve uma linha, exec(...) altera dados
+async function todos(sql, args = []) {
+  const r = await client.execute({ sql, args });
+  return r.rows.map((linha) => ({ ...linha }));
 }
-garantirColuna("usuarios", "tentativas_falhas", "INTEGER NOT NULL DEFAULT 0");
-garantirColuna("usuarios", "bloqueado_ate", "TEXT");
+async function um(sql, args = []) {
+  return (await todos(sql, args))[0];
+}
+async function exec(sql, args = []) {
+  const r = await client.execute({ sql, args });
+  return { mudancas: r.rowsAffected, id: Number(r.lastInsertRowid ?? 0) };
+}
+// Vários comandos de uma vez: ou todos acontecem, ou nenhum
+const lote = (comandos) => client.batch(comandos, 'write');
 
-module.exports = db;
+module.exports = { iniciar, todos, um, exec, lote };

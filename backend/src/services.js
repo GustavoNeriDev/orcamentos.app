@@ -1,4 +1,4 @@
-const db = require('./db');
+const { todos, um } = require('./db');
 
 // Datas em YYYY-MM-DD no fuso do servidor
 const hoje = () => new Date().toLocaleDateString('sv-SE');
@@ -22,18 +22,21 @@ function montar(o, pagamentos) {
   };
 }
 
-function listarOrcamentos() {
-  const orcs = db.prepare('SELECT * FROM orcamentos ORDER BY id DESC').all();
-  const pags = db.prepare('SELECT * FROM pagamentos ORDER BY data, id').all();
+async function listarOrcamentos() {
+  const [orcs, pags] = await Promise.all([
+    todos('SELECT * FROM orcamentos ORDER BY id DESC'),
+    todos('SELECT * FROM pagamentos ORDER BY data, id'),
+  ]);
   const porOrc = {};
   for (const p of pags) (porOrc[p.orcamento_id] ||= []).push(p);
   return orcs.map((o) => montar(o, porOrc[o.id] || []));
 }
 
-function buscarOrcamento(id) {
-  const o = db.prepare('SELECT * FROM orcamentos WHERE id = ?').get(id);
+async function buscarOrcamento(id) {
+  if (!Number.isInteger(id)) return null;
+  const o = await um('SELECT * FROM orcamentos WHERE id = ?', [id]);
   if (!o) return null;
-  const pags = db.prepare('SELECT * FROM pagamentos WHERE orcamento_id = ? ORDER BY data, id').all(id);
+  const pags = await todos('SELECT * FROM pagamentos WHERE orcamento_id = ? ORDER BY data, id', [id]);
   return montar(o, pags);
 }
 
@@ -47,8 +50,8 @@ function chaveMes(atras) {
 
 const variacao = (atual, anterior) => (anterior === 0 ? null : Math.round(((atual - anterior) / anterior) * 100));
 
-function dashboard() {
-  const lista = listarOrcamentos();
+async function dashboard() {
+  const lista = await listarOrcamentos();
   const atual = chaveMes(0);
   const anterior = chaveMes(1);
   const noMes = (data, mes) => !!data && data.slice(0, 7) === mes;
