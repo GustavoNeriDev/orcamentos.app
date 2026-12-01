@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { useTema } from "./theme.js";
 import { numero, avisosEntrega } from "./format.js";
@@ -25,14 +25,18 @@ const TITULOS = {
 
 export default function App() {
   const [tema, setTema] = useTema();
-  const [sessao, setSessao] = useState({ verificando: true, email: null });
+  const [sessao, setSessao] = useState({ email: null });
   const [pagina, setPagina] = useState("dashboard");
   const [orcamentos, setOrcamentos] = useState([]);
   const [dash, setDash] = useState(null);
   const [erro, setErro] = useState("");
-  const [form, setForm] = useState(null); // {} = novo, { orcamento } = edição
+  const [form, setForm] = useState(null);
   const [detalheId, setDetalheId] = useState(null);
   const [menuAberto, setMenuAberto] = useState(false);
+
+  // Evita que uma verificação antiga sobrescreva um login recente.
+  const verificacaoRef = useRef(0);
+
   const logado = !!sessao.email;
 
   const carregar = useCallback(async () => {
@@ -41,6 +45,7 @@ export default function App() {
         api.listar(),
         api.dashboard(),
       ]);
+
       setOrcamentos(lista);
       setDash(resumo);
       setErro("");
@@ -49,44 +54,65 @@ export default function App() {
     }
   }, []);
 
-  // Ao abrir o site, pergunta ao servidor se já existe um login ativo (o cookie vai junto sozinho)
+  // Verifica a sessão em segundo plano, sem bloquear a tela de login.
   useEffect(() => {
+    const tentativa = verificacaoRef.current;
+
     api
       .eu()
-      .then((r) => setSessao({ verificando: false, email: r.email }))
-      .catch(() => setSessao({ verificando: false, email: null }));
+      .then((r) => {
+        if (verificacaoRef.current !== tentativa) return;
+
+        setSessao({ email: r.email });
+      })
+      .catch(() => {
+        if (verificacaoRef.current !== tentativa) return;
+
+        setSessao({ email: null });
+      });
   }, []);
 
   useEffect(() => {
     if (logado) carregar();
   }, [logado, carregar]);
 
-  // Atualiza sozinho a cada 5 minutos: traz o que outros usuários fizeram e recalcula os avisos de entrega
+  // Atualiza automaticamente a cada 5 minutos.
   useEffect(() => {
     if (!logado) return undefined;
+
     const t = setInterval(carregar, 5 * 60 * 1000);
+
     return () => clearInterval(t);
   }, [logado, carregar]);
 
-  if (sessao.verificando) return null;
-  if (!logado)
+  // A tela de login aparece imediatamente, sem esperar /auth/eu.
+  if (!logado) {
     return (
-      <Login aoEntrar={(email) => setSessao({ verificando: false, email })} />
+      <Login
+        aoEntrar={(email) => {
+          verificacaoRef.current++;
+          setSessao({ email });
+        }}
+      />
     );
+  }
 
   const sair = async () => {
+    verificacaoRef.current++;
+
     try {
       await api.sair();
     } catch {
-      /* mesmo com erro, volta para a tela de login */
+      // Mesmo com erro, volta para a tela de login.
     }
-    setSessao({ verificando: false, email: null });
+
+    setSessao({ email: null });
     setOrcamentos([]);
     setDash(null);
     setPagina("dashboard");
   };
 
-  // executa uma ação na API, recarrega os dados e mostra o erro se houver
+  // Executa uma ação na API, recarrega os dados e mostra o erro.
   const tentar = async (fn) => {
     try {
       await fn();
@@ -98,20 +124,24 @@ export default function App() {
 
   const escolher = (id) => {
     setMenuAberto(false);
+
     if (id === "novo") setForm({});
     else setPagina(id);
   };
 
   const acoes = {
     ver: (o) => setDetalheId(o.id),
+
     editar: (o) => {
       setDetalheId(null);
       setForm({ orcamento: o });
     },
+
     excluir: (o) =>
       window.confirm(
         `Excluir o orçamento ${numero(o.id)} de ${o.nome_cliente}? Os pagamentos dele também serão apagados.`,
       ) && tentar(() => api.excluir(o.id)),
+
     alternarEntrega: (o) => tentar(() => api.alternarEntrega(o.id)),
   };
 
@@ -122,6 +152,7 @@ export default function App() {
   return (
     <div className={`app ${menuAberto ? "menu-aberto" : ""}`}>
       <Sidebar pagina={pagina} aoEscolher={escolher} aoSair={sair} />
+
       <div className="cortina" onClick={() => setMenuAberto(false)} />
 
       <div className="principal">
@@ -135,15 +166,18 @@ export default function App() {
           aoAlternarTema={() => setTema(tema === "claro" ? "escuro" : "claro")}
           aoMenu={() => setMenuAberto(true)}
         />
+
         <main className="conteudo">
           {erro && (
             <p className="erro" role="alert">
               {erro}
             </p>
           )}
+
           {pagina === "dashboard" && (
             <Faixa avisos={avisos} aoVer={acoes.ver} />
           )}
+
           {pagina === "dashboard" && (
             <Dashboard
               dash={dash}
@@ -152,27 +186,35 @@ export default function App() {
               aoNovo={novo}
             />
           )}
+
           {pagina === "orcamentos" && (
             <Orcamentos orcamentos={orcamentos} acoes={acoes} aoNovo={novo} />
           )}
+
           {pagina === "clientes" && <Clientes orcamentos={orcamentos} />}
+
           {pagina === "tecidos" && <Tecidos orcamentos={orcamentos} />}
+
           {pagina === "relatorios" && (
             <section className="card">
               <header className="card-topo">
                 <h2>Relatórios</h2>
               </header>
+
               <p className="vazio">
                 Os relatórios chegam numa próxima versão. Por enquanto, o
                 dashboard mostra o resumo do mês.
               </p>
             </section>
           )}
+
           {pagina === "atividades" && <Atividades />}
+
           {pagina === "config" && (
             <Configuracoes tema={tema} aoEscolherTema={setTema} />
           )}
         </main>
+
         <Rodape />
       </div>
 
@@ -186,6 +228,7 @@ export default function App() {
           }}
         />
       )}
+
       {detalhe && (
         <Detalhe
           o={detalhe}
