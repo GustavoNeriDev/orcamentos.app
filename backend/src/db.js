@@ -5,7 +5,9 @@ const path = require("path");
 const pasta = path.join(__dirname, "..", "data");
 fs.mkdirSync(pasta, { recursive: true });
 
-const db = new Database(path.join(pasta, "orcamentos.db"));
+const caminhoBanco = process.env.DB_PATH || path.join(pasta, "orcamentos.db");
+
+const db = new Database(caminhoBanco);
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
