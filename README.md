@@ -3,19 +3,6 @@
 Backend em Node.js (Express, SQLite, JWT) e frontend em React (Vite).
 Só o administrador entra: não existe cadastro público de usuários.
 
-## 1. Backend
-
-```bash
-cd backend
-npm install
-cp .env.example .env        # abra o .env e troque o JWT_SECRET por uma frase longa e aleatória
-npm run criar-admin -- seu@email.com "sua-senha-com-8-ou-mais-caracteres"
-npm run dev                 # http://localhost:3001
-```
-
-Para trocar a senha depois, rode o `criar-admin` de novo com o mesmo e-mail.
-O banco fica em `backend/data/orcamentos.db`. Faça backup desse arquivo.
-
 ## 2. Frontend (desenvolvimento)
 
 ```bash
